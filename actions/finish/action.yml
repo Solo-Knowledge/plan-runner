@@ -1,0 +1,66 @@
+name: Plan runner · finish
+description: >
+  End of one iteration: checkpoint the ledger, push the branch, decide the status and open or
+  update the pull request. Run it with if: always() after the Claude step.
+
+inputs:
+  plan:
+    required: true
+  branch:
+    required: true
+  base:
+    required: true
+  iteration:
+    required: true
+  max_iterations:
+    required: true
+  before:
+    description: The prepare action's before output
+    required: false
+    default: ''
+  total:
+    description: The prepare action's total output
+    required: false
+    default: ''
+  claude_outcome:
+    description: outcome of the Claude step (success, failure, skipped)
+    required: false
+    default: ''
+  claude_output:
+    description: structured_output of the Claude step
+    required: false
+    default: ''
+  plan_runner_token:
+    description: Token that pushes the branch and manages the pull request
+    required: true
+
+outputs:
+  status:
+    description: done, continue or stopped:*
+    value: ${{ steps.post.outputs.status }}
+  reason:
+    description: One line explaining the status
+    value: ${{ steps.post.outputs.reason }}
+  pr_failed:
+    description: true when the work was pushed but the pull request step failed
+    value: ${{ steps.post.outputs.pr_failed }}
+
+runs:
+  using: composite
+  steps:
+    - id: post
+      shell: bash
+      env:
+        PLAN: ${{ inputs.plan }}
+        BRANCH: ${{ inputs.branch }}
+        BASE: ${{ inputs.base }}
+        ITERATION: ${{ inputs.iteration }}
+        MAX_ITERATIONS: ${{ inputs.max_iterations }}
+        BEFORE: ${{ inputs.before }}
+        TOTAL: ${{ inputs.total }}
+        CLAUDE_OUTCOME: ${{ inputs.claude_outcome }}
+        CLAUDE_OUTPUT: ${{ inputs.claude_output }}
+        PLAN_RUNNER_TOKEN: ${{ inputs.plan_runner_token }}
+        GH_TOKEN: ${{ inputs.plan_runner_token }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: bash "$GITHUB_ACTION_PATH/../../scripts/post.sh"

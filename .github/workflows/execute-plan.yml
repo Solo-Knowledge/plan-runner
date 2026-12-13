@@ -1,0 +1,118 @@
+name: Execute plan
+
+# Entry point for other repositories: runs a superpowers plan unattended in up to 4 chained
+# iterations (each up to about 5.5 hours), then opens or updates a pull request.
+# See examples/.github/workflows/execute-plan.yml for a caller.
+on:
+  workflow_call:
+    inputs:
+      plan:
+        description: Path to the plan file, e.g. docs/superpowers/plans/<file>.md
+        type: string
+        required: true
+      branch:
+        description: Branch to work on (created from base if missing)
+        type: string
+        required: true
+      base:
+        description: Base branch for the pull request
+        type: string
+        default: main
+      max_iterations:
+        description: Maximum number of iterations, 1 to 4
+        type: number
+        default: 4
+      stop_after_minutes:
+        description: Minutes after which an iteration takes no new task (below 330)
+        type: number
+        default: 270
+      model:
+        description: Claude model
+        type: string
+        default: claude-sonnet-5-5
+      protected_branch:
+        description: Branch the runner refuses to work on
+        type: string
+        default: main
+      prompt_file:
+        description: Prompt template in the calling repository; empty uses the bundled one
+        type: string
+        default: ''
+    secrets:
+      PLAN_RUNNER_TOKEN:
+        required: true
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: false
+      ANTHROPIC_API_KEY:
+        required: false
+      CONTEXT7_API_KEY:
+        required: false
+    outputs:
+      status:
+        description: Status of the last iteration that ran
+        value: ${{ jobs.iter-4.outputs.status || jobs.iter-3.outputs.status || jobs.iter-2.outputs.status || jobs.iter-1.outputs.status }}
+
+permissions:
+  contents: read
+
+# Reusable workflows cannot loop or call themselves, hence the four jobs. pre.sh rejects
+# max_iterations above 4 so a run cannot end on "continue" without a next iteration.
+jobs:
+  iter-1:
+    uses: $/.github/workflows/iteration.yml
+    secrets: inherit
+    with:
+      plan: ${{ inputs.plan }}
+      branch: ${{ inputs.branch }}
+      base: ${{ inputs.base }}
+      iteration: 1
+      max_iterations: ${{ inputs.max_iterations }}
+      stop_after_minutes: ${{ inputs.stop_after_minutes }}
+      model: ${{ inputs.model }}
+      protected_branch: ${{ inputs.protected_branch }}
+      prompt_file: ${{ inputs.prompt_file }}
+  iter-2:
+    needs: iter-1
+    if: needs.iter-1.outputs.status == 'continue'
+    uses: $/.github/workflows/iteration.yml
+    secrets: inherit
+    with:
+      plan: ${{ inputs.plan }}
+      branch: ${{ inputs.branch }}
+      base: ${{ inputs.base }}
+      iteration: 2
+      max_iterations: ${{ inputs.max_iterations }}
+      stop_after_minutes: ${{ inputs.stop_after_minutes }}
+      model: ${{ inputs.model }}
+      protected_branch: ${{ inputs.protected_branch }}
+      prompt_file: ${{ inputs.prompt_file }}
+  iter-3:
+    needs: iter-2
+    if: needs.iter-2.outputs.status == 'continue'
+    uses: $/.github/workflows/iteration.yml
+    secrets: inherit
+    with:
+      plan: ${{ inputs.plan }}
+      branch: ${{ inputs.branch }}
+      base: ${{ inputs.base }}
+      iteration: 3
+      max_iterations: ${{ inputs.max_iterations }}
+      stop_after_minutes: ${{ inputs.stop_after_minutes }}
+      model: ${{ inputs.model }}
+      protected_branch: ${{ inputs.protected_branch }}
+      prompt_file: ${{ inputs.prompt_file }}
+  iter-4:
+    needs: iter-3
+    if: needs.iter-3.outputs.status == 'continue'
+    uses: $/.github/workflows/iteration.yml
+    secrets: inherit
+    with:
+      plan: ${{ inputs.plan }}
+      branch: ${{ inputs.branch }}
+      base: ${{ inputs.base }}
+      iteration: 4
+      max_iterations: ${{ inputs.max_iterations }}
+      stop_after_minutes: ${{ inputs.stop_after_minutes }}
+      model: ${{ inputs.model }}
+      protected_branch: ${{ inputs.protected_branch }}
+      prompt_file: ${{ inputs.prompt_file }}

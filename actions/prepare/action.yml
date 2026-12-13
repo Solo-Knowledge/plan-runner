@@ -1,0 +1,75 @@
+name: Plan runner · prepare
+description: >
+  Start of one iteration: check out the work branch, restore the SDD ledger, render the prompt and
+  build claude_args. Run it in the checked-out repository to work on, before the Claude step.
+
+inputs:
+  plan:
+    description: Path to the plan file, relative to the repository root
+    required: true
+  branch:
+    description: Branch to work on (created from base if missing)
+    required: true
+  base:
+    description: Base branch for the pull request
+    required: true
+  stop_after_minutes:
+    description: Minutes after which Claude takes no new task (must stay below the 330-minute Claude step timeout)
+    required: true
+  max_iterations:
+    description: Iteration cap of the run, checked against the 4 iterations execute-plan.yml chains
+    required: false
+    default: ''
+  model:
+    description: Claude model
+    required: false
+    default: claude-sonnet-5-5
+  protected_branch:
+    description: Branch the runner refuses to work on
+    required: false
+    default: main
+  prompt_file:
+    description: Prompt template in the repository to use instead of the bundled one (empty = bundled)
+    required: false
+    default: ''
+  context7_api_key:
+    description: Optional Context7 key; adds the Context7 MCP server
+    required: false
+    default: ''
+
+outputs:
+  prompt:
+    description: Rendered prompt
+    value: ${{ steps.pre.outputs.prompt }}
+  claude_args:
+    description: Arguments for claude-code-action
+    value: ${{ steps.pre.outputs.claude_args }}
+  settings:
+    description: Path of the Claude settings file bundled with the runner
+    value: ${{ steps.pre.outputs.settings }}
+  before:
+    description: Tasks complete before this iteration
+    value: ${{ steps.pre.outputs.before }}
+  total:
+    description: Tasks in the plan
+    value: ${{ steps.pre.outputs.total }}
+
+runs:
+  using: composite
+  steps:
+    - id: pre
+      shell: bash
+      env:
+        PLAN: ${{ inputs.plan }}
+        BRANCH: ${{ inputs.branch }}
+        BASE: ${{ inputs.base }}
+        STOP_AFTER_MINUTES: ${{ inputs.stop_after_minutes }}
+        MAX_ITERATIONS: ${{ inputs.max_iterations }}
+        MODEL: ${{ inputs.model }}
+        PROTECTED_BRANCH: ${{ inputs.protected_branch }}
+        PROMPT_FILE: ${{ inputs.prompt_file }}
+        CONTEXT7_API_KEY: ${{ inputs.context7_api_key }}
+      run: |
+        root="$(cd "$GITHUB_ACTION_PATH/../.." && pwd)"
+        bash "$root/scripts/pre.sh"
+        echo "settings=$root/config/settings.json" >>"$GITHUB_OUTPUT"

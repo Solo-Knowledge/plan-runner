@@ -1,0 +1,12 @@
+# Optional. Copy into .github/actions/plan-runner-setup/ of the calling repository to install its
+# toolchain before Claude runs. Example for a Maven project on Java 25; replace the steps as needed.
+name: Plan runner setup
+description: Toolchain for plan runs in this repository
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: 25
+        cache: maven

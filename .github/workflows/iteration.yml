@@ -1,0 +1,129 @@
+name: Plan runner iteration
+
+# One iteration of a plan run, called by execute-plan.yml.
+on:
+  workflow_call:
+    inputs:
+      plan:
+        type: string
+        required: true
+      branch:
+        type: string
+        required: true
+      base:
+        type: string
+        required: true
+      iteration:
+        type: number
+        required: true
+      max_iterations:
+        type: number
+        required: true
+      stop_after_minutes:
+        type: number
+        required: true
+      model:
+        type: string
+        required: true
+      protected_branch:
+        type: string
+        required: true
+      prompt_file:
+        type: string
+        required: true
+    secrets:
+      PLAN_RUNNER_TOKEN:
+        required: true
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: false
+      ANTHROPIC_API_KEY:
+        required: false
+      CONTEXT7_API_KEY:
+        required: false
+    outputs:
+      status:
+        description: Outcome of this iteration (done, continue, stopped:*)
+        value: ${{ jobs.run.outputs.status }}
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    permissions:
+      contents: read
+    outputs:
+      status: ${{ steps.post.outputs.status }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.PLAN_RUNNER_TOKEN }}
+          persist-credentials: false
+
+      # The calling repository's own toolchain (setup-java, setup-node, ...), if it has one.
+      # It runs before the work branch is checked out, so it comes from the dispatching ref.
+      - name: Repository setup
+        if: hashFiles('.github/actions/plan-runner-setup/action.yml') != ''
+        uses: ./.github/actions/plan-runner-setup
+
+      - name: Prepare iteration
+        id: pre
+        uses: $/actions/prepare
+        with:
+          plan: ${{ inputs.plan }}
+          branch: ${{ inputs.branch }}
+          base: ${{ inputs.base }}
+          stop_after_minutes: ${{ inputs.stop_after_minutes }}
+          max_iterations: ${{ inputs.max_iterations }}
+          model: ${{ inputs.model }}
+          protected_branch: ${{ inputs.protected_branch }}
+          prompt_file: ${{ inputs.prompt_file }}
+          context7_api_key: ${{ secrets.CONTEXT7_API_KEY }}
+
+      # A step of its own, not inside an action, so the 330-minute timeout leaves the finish step
+      # time to push and open the pull request before the job timeout.
+      - name: Run Claude
+        id: claude
+        timeout-minutes: 330
+        continue-on-error: true
+        uses: anthropics/claude-code-action@v1
+        with:
+          prompt: ${{ steps.pre.outputs.prompt }}
+          claude_args: ${{ steps.pre.outputs.claude_args }}
+          settings: ${{ steps.pre.outputs.settings }}
+          github_token: ${{ github.token }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          plugin_marketplaces: https://github.com/anthropics/claude-plugins-official.git
+          plugins: superpowers@claude-plugins-official
+          # Streams every Claude message into the step log so a long run can be followed live.
+          # Use it only from private repositories; registered secrets are still masked.
+          show_full_output: true
+
+      - name: Finish iteration
+        id: post
+        if: always()
+        uses: $/actions/finish
+        with:
+          plan: ${{ inputs.plan }}
+          branch: ${{ inputs.branch }}
+          base: ${{ inputs.base }}
+          iteration: ${{ inputs.iteration }}
+          max_iterations: ${{ inputs.max_iterations }}
+          before: ${{ steps.pre.outputs.before }}
+          total: ${{ steps.pre.outputs.total }}
+          claude_outcome: ${{ steps.claude.outcome }}
+          claude_output: ${{ steps.claude.outputs.structured_output }}
+          plan_runner_token: ${{ secrets.PLAN_RUNNER_TOKEN }}
+
+      - name: Fail when the run stopped
+        if: always() && (startsWith(steps.post.outputs.status, 'stopped') || steps.post.outputs.pr_failed == 'true')
+        env:
+          STATUS: ${{ steps.post.outputs.status }}
+          REASON: ${{ steps.post.outputs.reason }}
+        run: |
+          echo "::error::$STATUS: $REASON"
+          exit 1

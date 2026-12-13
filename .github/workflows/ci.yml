@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash tests/run.sh
+      - run: docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.12.0 scripts/*.sh tests/*.sh tests/fake-gh
+      # actionlint does not know the $/ self reference yet (documented by GitHub, see README)
+      - run: >-
+          docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12
+          -ignore 'reusable workflow call "\$/' -ignore 'specifying action "\$/'
+          .github/workflows/*.yml examples/.github/workflows/*.yml
